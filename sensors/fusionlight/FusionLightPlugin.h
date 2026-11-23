@@ -6,12 +6,15 @@
 #pragma once
 
 #include <atomic>
+#include <atomic>
 #include <deque>
+#include <memory>
 #include <mutex>
 
 #include <SensorsPlugin.h>
 
 #include "FusionLightProcessor.h"
+#include "StockLuxSensor.h"
 
 namespace android {
 namespace hardware {
@@ -45,11 +48,24 @@ class FusionLightPlugin : public oplus::Plugin {
     enum class Requester {
         kRaw,
         kFusionLight,
+        kStockLux,
+    };
+
+    // A backend sensor the stock lux sensor listens to, shared with framework clients.
+    struct SharedSensor {
+        int32_t handle = -1;
+        std::atomic_bool framework = false;
+        bool internal = false;
     };
 
     Result setEnabled(Requester requester, bool enabled);
     Result requestFlush(Requester requester);
     void emitFusionEvent(Event event);
+    void emitStockLux(int64_t timestamp_ns, float lux);
+    void addStockLux(const std::vector<SensorInfo>& sensors, const SensorInfo& light,
+                     PluginHost& host);
+    SharedSensor* sharedSensor(int32_t sensor_handle);
+    void setInternalLocked(SharedSensor& sensor, bool enabled);
 
     PluginHost* host_ = nullptr;
     FusionLightProcessor fusion_light_;
@@ -62,6 +78,12 @@ class FusionLightPlugin : public oplus::Plugin {
     std::deque<Requester> pending_flushes_;
     bool raw_enabled_ = false;
     std::atomic_bool fusion_light_enabled_ = false;
+
+    std::unique_ptr<StockLuxSensor> stock_lux_;
+    int32_t stock_lux_handle_ = -1;
+    std::atomic_bool stock_lux_enabled_ = false;
+    SharedSensor proximity_;
+    SharedSensor rear_light_;
 };
 
 }  // namespace fusionlight
