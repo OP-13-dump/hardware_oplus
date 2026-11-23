@@ -100,3 +100,6 @@ ro.product.marketname            u:object_r:exported_system_prop:s0
 
 # Vibrator
 persist.sys.haptic_profile      u:object_r:exported_system_prop:s0
+
+# Brightness
+sys.penguin.brightness.  u:object_r:system_penguin_brightness_prop:s0
