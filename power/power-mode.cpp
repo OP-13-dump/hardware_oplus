@@ -5,6 +5,7 @@
 
 #include <aidl/android/hardware/power/BnPower.h>
 #include <aidl/vendor/oplus/hardware/charger/ICharger.h>
+#include <aidl/vendor/oplus/hardware/subsys_interface/subsys_radio/ISubsysRadio.h>
 #include <aidl/vendor/oplus/hardware/touch/IOplusTouch.h>
 
 #include <android-base/logging.h>
@@ -12,10 +13,13 @@
 
 #include <OplusTouchConstants.h>
 
+#include <atomic>
+
 #include "charger-cool-down.h"
 
 using aidl::android::hardware::power::Mode;
 using aidl::vendor::oplus::hardware::charger::ICharger;
+using aidl::vendor::oplus::hardware::subsys_interface::subsys_radio::ISubsysRadio;
 using aidl::vendor::oplus::hardware::touch::IOplusTouch;
 
 #ifdef LIBPERFMGR_EXT
@@ -23,6 +27,36 @@ namespace aidl::google::hardware::power::impl::pixel {
 #else
 namespace aidl::android::hardware::power::impl {
 #endif
+
+namespace {
+
+/*
+ * subsys_daemon keeps its QMI OTT link-latency, DSD and NAS indications
+ * enabled until it is told the screen is off. On stock the OPlus telephony
+ * framework does that; without it the modem reports link latency at ~1 Hz
+ * forever and keeps waking the AP. sendScreenState is oneway, so this never
+ * blocks the power HAL.
+ */
+void notifySubsysScreenState(bool interactive) {
+    static std::atomic<int32_t> serial{0};
+
+    for (const char* slot : {"slot1", "slot2"}) {
+        const std::string instance = std::string() + ISubsysRadio::descriptor + "/" + slot;
+        std::shared_ptr<ISubsysRadio> radio = ISubsysRadio::fromBinder(
+                ndk::SpAIBinder(AServiceManager_checkService(instance.c_str())));
+        if (!radio) {
+            continue;
+        }
+
+        auto status = radio->sendScreenState(++serial, interactive ? 1 : 0);
+        if (!status.isOk()) {
+            LOG(WARNING) << "ISubsysRadio/" << slot
+                         << " sendScreenState failed: " << status.getDescription();
+        }
+    }
+}
+
+}  // namespace
 
 bool isDeviceSpecificModeSupported(Mode type, bool* _aidl_return) {
     switch (type) {
@@ -77,6 +111,7 @@ bool setDeviceSpecificMode(Mode type, bool enabled) {
                 charger->notifyScreenStatus(enabled, &aidl_return);
             }
             oplus::power::setChargerCoolDownActive(enabled);
+            notifySubsysScreenState(enabled);
             return false;
         }
         default:
