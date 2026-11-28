@@ -6,6 +6,7 @@
 #include "FusionLightPlugin.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 
 #include <android-base/logging.h>
@@ -190,11 +191,49 @@ Result FusionLightPlugin::activate(int32_t sensor_handle, bool enabled) {
 
 Result FusionLightPlugin::batch(int32_t sensor_handle, int64_t sampling_period_ns,
                                 int64_t max_report_latency_ns) {
-    if (sensor_handle == fusion_light_handle_ ||
-        (stock_lux_handle_ >= 0 && sensor_handle == stock_lux_handle_)) {
-        sensor_handle = high_pwm_handle_;
+    BatchRequest* request = nullptr;
+    if (sensor_handle == fusion_light_handle_) {
+        request = &fusion_light_batch_;
+    } else if (stock_lux_handle_ >= 0 && sensor_handle == stock_lux_handle_) {
+        request = &stock_lux_batch_;
+    } else if (sensor_handle >= 0 && sensor_handle == high_pwm_handle_) {
+        request = &raw_batch_;
     }
-    return next().batch(sensor_handle, sampling_period_ns, max_report_latency_ns);
+    if (request == nullptr) {
+        return next().batch(sensor_handle, sampling_period_ns, max_report_latency_ns);
+    }
+
+    std::lock_guard lock(control_mutex_);
+    *request = BatchRequest{sampling_period_ns, max_report_latency_ns};
+    return applyLightBatchLocked();
+}
+
+Result FusionLightPlugin::applyLightBatchLocked() {
+    // Merge the requests like the framework does, or a batching client slows auto-brightness down.
+    const std::pair<const BatchRequest*, bool> requests[] = {
+            {&raw_batch_, raw_enabled_},
+            {&fusion_light_batch_, fusion_light_enabled_.load()},
+            {&stock_lux_batch_, stock_lux_enabled_.load()},
+    };
+    int64_t period_ns = INT64_MAX;
+    int64_t latency_ns = INT64_MAX;
+    // Prefer the enabled clients; before any is enabled, use every request so far.
+    for (const bool enabled_only : {true, false}) {
+        for (const auto& [request, enabled] : requests) {
+            if (request->period_ns < 0 || (enabled_only && !enabled)) {
+                continue;
+            }
+            period_ns = std::min(period_ns, request->period_ns);
+            latency_ns = std::min(latency_ns, request->latency_ns);
+        }
+        if (period_ns != INT64_MAX) {
+            break;
+        }
+    }
+    if (period_ns == INT64_MAX) {
+        return Result::OK;
+    }
+    return next().batch(high_pwm_handle_, period_ns, latency_ns);
 }
 
 Result FusionLightPlugin::flush(int32_t sensor_handle) {
@@ -256,6 +295,9 @@ Result FusionLightPlugin::setEnabled(Requester requester, bool enabled) {
     raw_enabled_ = raw;
     fusion_light_enabled_.store(fusion_light);
     stock_lux_enabled_.store(stock_lux);
+    if (should_be_physically_enabled) {
+        applyLightBatchLocked();
+    }
     if (was_processing != should_process) {
         fusion_light_.setEnabled(should_process);
     }
