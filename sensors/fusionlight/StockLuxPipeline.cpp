@@ -25,6 +25,7 @@ constexpr Millis kHeartbeatPeriod = 3000;
 constexpr Millis kTorchOffBlock = 1800;
 constexpr Millis kDayNightScreenOnDelay = 5000;
 constexpr size_t kInterimListSize = 20;
+constexpr size_t kSmallConfirmMinSamples = 3;
 
 // LuxEvent aux conversion tables.
 constexpr float kMainAreasForAux[] = {4.0f, 10.0f, 30.0f, 60.0f, 95.0f};
@@ -909,7 +910,13 @@ void Pipeline::stabilityProcess(Millis now, Result& result) {
                 const bool stable_scene = result.scene == Scene::kStable ||
                                           features_.all_scene_lux_small_change;
                 if (stable_scene) {
-                    LuxList updates = weight_.byPastTime(now, 4000);
+                    LuxList updates;
+                    if (features_.small_confirm_ms > 0) {
+                        updates = realtime_.byPastTime(now, features_.small_confirm_ms);
+                    }
+                    if (updates.size() < kSmallConfirmMinSamples) {
+                        updates = weight_.byPastTime(now, 4000);
+                    }
                     if (!updates.empty()) {
                         updates.push_back(calculate);
                         if (OutOfMaxLimit(updates, small_.high) ||
