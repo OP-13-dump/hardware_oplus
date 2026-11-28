@@ -50,10 +50,13 @@ Millis NowMs() {
 
 // Stock AllSceneLuxSmallChange.
 constexpr auto kPropAllScene = "persist.vendor.sensors.stocklux.all_scene";
+constexpr auto kPropSmallConfirm = "persist.vendor.sensors.stocklux.small_confirm_ms";
 
 stocklux::Features MakeFeatures() {
     stocklux::Features features;
     features.all_scene_lux_small_change = android::base::GetBoolProperty(kPropAllScene, true);
+    features.small_confirm_ms = android::base::GetIntProperty<stocklux::Millis>(
+            kPropSmallConfirm, features.small_confirm_ms, 0, 4000);
     return features;
 }
 
