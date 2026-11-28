@@ -93,9 +93,11 @@ struct Features {
     bool erratic_large_range_reduce_not_supported = false;
     bool dark_env_smooth = true;
     bool small_debounce_expand = false;
-    // Confirm a small change from the realtime samples of this window instead of the stock
-    // 4 s weight queue (one entry per second, ~3 s to settle). 0 keeps the stock check.
-    Millis small_confirm_ms = 800;
+    // A small brightening is taken once every reading of this window (0 = stock check) agrees.
+    // The fused sensor reports about every 250 ms, so this is about four readings.
+    Millis small_confirm_ms = 1000;
+    // Darkening waits longer, so a passing shadow does not dim the screen.
+    Millis small_confirm_down_ms = 2600;
     // STABLE_RIGHT_MIN_LUX_UNDER_SCREEN_LIGHT for high precision under-screen sensors.
     float stable_right_min_lux = 7.01f;
     float stable_small_right_min_lux = 4.2f;
