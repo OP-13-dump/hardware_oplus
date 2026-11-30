@@ -164,6 +164,10 @@ void StockLuxSensor::applyTimeLocked(Millis now) {
 void StockLuxSensor::flushOutputLocked(std::vector<std::pair<int64_t, float>>& out) {
     out.swap(pending_);
     pending_.clear();
+    if (!out.empty()) {
+        last_out_ = out.back().second;
+        mismatch_since_ = -1;
+    }
     if (debug_) {
         for (const auto& [timestamp, lux] : out) {
             LOG(INFO) << "StockLux report " << timestamp / 1000000 << " " << lux << " scene "
@@ -219,8 +223,41 @@ void StockLuxSensor::onMainLux(float lux) {
         LOG_IF(INFO, debug_) << "StockLux in " << now << " main " << lux;
         pipeline_.onMainLux(now, lux);
         flushOutputLocked(out);
+        watchdogLocked(now, lux);
+        if (out.empty()) flushOutputLocked(out);
     }
     emit(out);
+}
+
+// Reset the pipeline when the smoothed light stays far from the reported lux for kWatchdogHoldMs.
+void StockLuxSensor::watchdogLocked(stocklux::Millis now, float lux) {
+    constexpr float kWatchdogEmaAlpha = 0.3f;
+    constexpr float kWatchdogMinDelta = 15.0f;
+    constexpr stocklux::Millis kWatchdogHoldMs = 4000;
+    raw_ema_ = raw_ema_ < 0.0f ? lux : raw_ema_ + kWatchdogEmaAlpha * (lux - raw_ema_);
+    if (last_out_ < 0.0f) {
+        return;
+    }
+    const float delta = std::fabs(raw_ema_ - last_out_);
+    const bool far = delta > kWatchdogMinDelta &&
+                     (raw_ema_ > last_out_ * 2.0f || raw_ema_ < last_out_ * 0.5f);
+    if (!far) {
+        mismatch_since_ = -1;
+        return;
+    }
+    if (mismatch_since_ < 0) {
+        mismatch_since_ = now;
+        return;
+    }
+    if (now - mismatch_since_ < kWatchdogHoldMs) {
+        return;
+    }
+    LOG(WARNING) << "StockLux watchdog: light " << raw_ema_ << " vs reported " << last_out_
+                 << " for " << (now - mismatch_since_) << " ms, resetting the pipeline";
+    mismatch_since_ = -1;
+    pipeline_.setActive(now, true, false);
+    pipeline_.setActive(now, true, true);
+    pipeline_.onMainLux(now, lux);
 }
 
 void StockLuxSensor::onAuxLux(float lux) {
