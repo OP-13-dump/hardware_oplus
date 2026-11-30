@@ -36,7 +36,7 @@ class AlsSampler final : public ScreenSampler {
   private:
     struct SharedState;
 
-    void threadLoop();
+    void threadLoop(uint64_t generation);
 
     std::shared_ptr<SharedState> state_;
     CwbConfig config_;

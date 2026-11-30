@@ -28,6 +28,7 @@ using namespace std::chrono_literals;
 namespace {
 
 constexpr auto kServiceRetryPeriod = 2s;
+constexpr auto kStopTimeout = 300ms;
 
 std::chrono::nanoseconds GetBootTime() {
     timespec time;
@@ -51,6 +52,10 @@ struct AlsSampler::SharedState {
     const SampleCallback sample_callback;
     bool active = false;
     bool immediate = false;
+    // Each sampling thread runs for one generation; a thread left behind on a stuck capture
+    // call exits without reporting once it returns.
+    uint64_t generation = 0;
+    uint64_t exited_generation = 0;
 };
 
 AlsSampler::AlsSampler(SampleCallback sample_callback)
@@ -72,8 +77,9 @@ void AlsSampler::start() {
         }
         state_->active = true;
         state_->immediate = true;
+        ++state_->generation;
     }
-    thread_ = std::thread(&AlsSampler::threadLoop, this);
+    thread_ = std::thread(&AlsSampler::threadLoop, this, state_->generation);
 }
 
 void AlsSampler::stop() {
@@ -86,8 +92,24 @@ void AlsSampler::stop() {
         state_->immediate = false;
     }
     state_->condition.notify_all();
-    if (thread_.joinable()) {
+    if (!thread_.joinable()) {
+        return;
+    }
+    // stop() runs on the sensor HAL event thread: a capture service that hangs must not stall
+    // every sensor, so wait briefly and leave the thread behind if it is still in a call.
+    bool exited;
+    {
+        std::unique_lock lock(state_->mutex);
+        const uint64_t generation = state_->generation;
+        exited = state_->condition.wait_for(lock, kStopTimeout, [&] {
+            return state_->exited_generation >= generation;
+        });
+    }
+    if (exited) {
         thread_.join();
+    } else {
+        LOG(WARNING) << "IAreaCapture call did not return; leaving the sampling thread behind";
+        thread_.detach();
     }
 }
 
@@ -102,9 +124,15 @@ void AlsSampler::requestSample() {
     state_->condition.notify_all();
 }
 
-void AlsSampler::threadLoop() {
-    const auto& state = state_;
+void AlsSampler::threadLoop(uint64_t generation) {
+    // Copies, so a thread left behind by stop() does not depend on this sampler.
+    const auto state = state_;
     const auto period = config_.screenshot_period;
+    const auto current = [&] { return state->active && state->generation == generation; };
+    const auto mark_exited = [&] {
+        state->exited_generation = std::max(state->exited_generation, generation);
+        state->condition.notify_all();
+    };
     auto next_sample = std::chrono::steady_clock::now();
     auto service = GetService<IAreaCapture>();
 
@@ -112,8 +140,9 @@ void AlsSampler::threadLoop() {
         {
             std::unique_lock lock(state->mutex);
             state->condition.wait_until(lock, next_sample,
-                                        [&] { return !state->active || state->immediate; });
-            if (!state->active) {
+                                        [&] { return !current() || state->immediate; });
+            if (!current()) {
+                mark_exited();
                 return;
             }
             state->immediate = false;
@@ -145,6 +174,13 @@ void AlsSampler::threadLoop() {
             }
         }
 
+        {
+            std::lock_guard lock(state->mutex);
+            if (!current()) {
+                mark_exited();
+                return;
+            }
+        }
         if (state->sample_callback) {
             state->sample_callback(std::move(sample));
         }

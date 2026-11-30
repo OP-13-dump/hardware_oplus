@@ -671,7 +671,11 @@ struct FusionLightProcessor::SharedState {
         match_sample.reset();
         const double lux = result.event.u.scalar;
         const int64_t target_time = result.event.timestamp;
-        if (fallback || AcceptLux(last_reported_lux, lux, candidates, target)) {
+        // AcceptLux drops a large jump that only one reading backs up; without a report for
+        // kNoMatchTimeout take it anyway, or a new light level could be held off indefinitely.
+        const bool overdue =
+                std::chrono::nanoseconds(target_time) - last_report_time >= kNoMatchTimeout;
+        if (fallback || overdue || AcceptLux(last_reported_lux, lux, candidates, target)) {
             LOG_IF(INFO, debug) << "FusionLight report lux " << lux
                                 << (fallback ? " (fallback, best ratio " : " (ratio ")
                                 << (fallback ? best_ratio : ratios[target] / 1e4) << ")";
