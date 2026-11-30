@@ -72,6 +72,12 @@ class StockLuxSensor final {
     bool enabled_ = false;
     bool stopping_ = false;
     bool debug_ = false;
+    // Watchdog for the stock pipeline: its long confirmation windows (darkness smoothing, erratic
+    // scenes) can hold an old lux for minutes after the light clearly changed.
+    float last_out_ = -1.0f;
+    float raw_ema_ = -1.0f;
+    stocklux::Millis mismatch_since_ = -1;
+    void watchdogLocked(stocklux::Millis now, float lux);
     std::thread thread_;
 };
 
