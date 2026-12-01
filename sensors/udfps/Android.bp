@@ -10,11 +10,15 @@ cc_library_shared {
         "Sensor.cpp",
         "SensorsSubHal.cpp",
     ],
+    header_libs: [
+        "vendor.oplus.hardware.touch-headers",
+    ],
     shared_libs: [
         "android.hardware.sensors@1.0",
         "android.hardware.sensors@2.0",
         "android.hardware.sensors@2.0-ScopedWakelock",
         "android.hardware.sensors@2.1",
+        "libbinder_ndk",
         "libcutils",
         "libfmq",
         "libhardware",
@@ -26,9 +30,13 @@ cc_library_shared {
     static_libs: [
         "android.hardware.sensors@1.0-convert",
         "android.hardware.sensors@2.X-multihal",
+        "vendor.oplus.hardware.touch-V2-ndk",
     ],
     cflags: [
         "-DLOG_TAG=\"sensors.udfps\"",
-    ],
+    ] + select(soong_config_variable("oplus_sensors", "single_tap_path"), {
+        any @ path: ["-DSINGLE_TAP_PRESSED_PATH=\"" + path + "\""],
+        default: [],
+    }),
     vendor: true,
 }
