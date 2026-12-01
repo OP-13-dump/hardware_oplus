@@ -13,6 +13,7 @@ constexpr int SUB_DISPLAY_TP_IC_ID = 1;
 
 // Features
 constexpr int DOUBLE_TAP_GESTURE = 1 << 1;
+constexpr int SINGLE_TAP_GESTURE = 1 << 16;
 
 // Node IDs
 constexpr int DOUBLE_TAP_ENABLE_NODE = 1;
