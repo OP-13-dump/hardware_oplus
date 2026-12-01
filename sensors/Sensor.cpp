@@ -16,11 +16,19 @@
 
 #include "Sensor.h"
 
+#include <aidl/vendor/oplus/hardware/touch/IOplusTouch.h>
+#include <android/binder_manager.h>
 #include <hardware/sensors.h>
 #include <log/log.h>
 #include <utils/SystemClock.h>
 
+#include <OplusTouchConstants.h>
+
+#include <cerrno>
 #include <cmath>
+#include <cstdlib>
+
+using aidl::vendor::oplus::hardware::touch::IOplusTouch;
 
 namespace {
 
@@ -49,6 +57,27 @@ static bool readFpState(int fd, int& screenX, int& screenY) {
 
     return state > 0;
 }
+
+#ifdef SINGLE_TAP_PRESSED_PATH
+static bool readPressed(int fd) {
+    char buffer[16] = {};
+    int rc;
+
+    rc = lseek(fd, 0, SEEK_SET);
+    if (rc) {
+        ALOGE("failed to seek: %d", rc);
+        return false;
+    }
+
+    rc = read(fd, buffer, sizeof(buffer) - 1);
+    if (rc < 0) {
+        ALOGE("failed to read pressed state: %d", rc);
+        return false;
+    }
+
+    return atoi(buffer) > 0;
+}
+#endif
 
 }  // anonymous namespace
 
@@ -337,6 +366,156 @@ void UdfpsSensor::interruptPoll() {
     char c = '1';
     write(mWaitPipeFd[1], &c, sizeof(c));
 }
+
+#ifdef SINGLE_TAP_PRESSED_PATH
+SingleTapSensor::SingleTapSensor(int32_t sensorHandle, ISensorsEventCallback* callback)
+    : OneShotSensor(sensorHandle, callback), mGestureEnabled(false) {
+    mSensorInfo.name = "Single Tap Sensor";
+    mSensorInfo.type =
+            static_cast<SensorType>(static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 2);
+    mSensorInfo.typeAsString = "org.lineageos.sensor.single_tap";
+    mSensorInfo.maxRange = 2048.0f;
+    mSensorInfo.resolution = 1.0f;
+    mSensorInfo.power = 0;
+    mSensorInfo.flags |= SensorFlagBits::WAKE_UP;
+
+    int rc;
+
+    rc = pipe(mWaitPipeFd);
+    if (rc < 0) {
+        mWaitPipeFd[0] = -1;
+        mWaitPipeFd[1] = -1;
+        ALOGE("failed to open wait pipe: %d", rc);
+    }
+
+    mPollFd = open(SINGLE_TAP_PRESSED_PATH, O_RDONLY);
+    if (mPollFd < 0) {
+        ALOGE("failed to open %s: %d", SINGLE_TAP_PRESSED_PATH, errno);
+    }
+
+    if (mWaitPipeFd[0] < 0 || mWaitPipeFd[1] < 0 || mPollFd < 0) {
+        mStopThread = true;
+        return;
+    }
+
+    mPolls[0] = {
+            .fd = mWaitPipeFd[0],
+            .events = POLLIN,
+    };
+
+    mPolls[1] = {
+            .fd = mPollFd,
+            .events = POLLERR | POLLPRI,
+    };
+}
+
+SingleTapSensor::~SingleTapSensor() {
+    interruptPoll();
+}
+
+void SingleTapSensor::activate(bool enable) {
+    std::lock_guard<std::mutex> lock(mRunMutex);
+
+    if (mIsEnabled != enable) {
+        if (enable && mPollFd >= 0) {
+            // Drop a tap left over from before we were armed.
+            readPressed(mPollFd);
+        }
+
+        setGestureEnabled(enable);
+        mIsEnabled = enable;
+
+        interruptPoll();
+        mWaitCV.notify_all();
+    }
+}
+
+void SingleTapSensor::setOperationMode(OperationMode mode) {
+    Sensor::setOperationMode(mode);
+    interruptPoll();
+}
+
+void SingleTapSensor::run() {
+    std::unique_lock<std::mutex> runLock(mRunMutex);
+
+    while (!mStopThread) {
+        if (!mIsEnabled || mMode == OperationMode::DATA_INJECTION) {
+            mWaitCV.wait(runLock, [&] {
+                return ((mIsEnabled && mMode == OperationMode::NORMAL) || mStopThread);
+            });
+        } else {
+            // Cannot hold lock while polling.
+            runLock.unlock();
+            int rc = poll(mPolls, 2, -1);
+            runLock.lock();
+
+            if (rc < 0) {
+                ALOGE("failed to poll: %d", rc);
+                mStopThread = true;
+                continue;
+            }
+
+            if (mPolls[1].revents == mPolls[1].events && readPressed(mPollFd)) {
+                if (!mIsEnabled) continue;
+                // One-shot: disarm before reporting, the framework re-arms if it wants more.
+                mIsEnabled = false;
+                setGestureEnabled(false);
+                mCallback->postEvents(readEvents(), isWakeUpSensor());
+            } else if (mPolls[0].revents == mPolls[0].events) {
+                char buf;
+                read(mWaitPipeFd[0], &buf, sizeof(buf));
+            }
+        }
+    }
+}
+
+void SingleTapSensor::interruptPoll() {
+    if (mWaitPipeFd[1] < 0) return;
+
+    char c = '1';
+    write(mWaitPipeFd[1], &c, sizeof(c));
+}
+
+// The touch firmware only reports single taps while the gesture is enabled in its
+// gesture mask, which the OPlus touch service owns. Flip the single tap bit there,
+// the same way the power HAL does for double tap.
+void SingleTapSensor::setGestureEnabled(bool enable) {
+    if (mGestureEnabled == enable) return;
+
+    const std::string instance = std::string() + IOplusTouch::descriptor + "/default";
+    std::shared_ptr<IOplusTouch> oplusTouch = IOplusTouch::fromBinder(
+            ndk::SpAIBinder(AServiceManager_checkService(instance.c_str())));
+    if (!oplusTouch) {
+        ALOGE("%s is not available", instance.c_str());
+        return;
+    }
+
+    std::string tmp;
+    if (!oplusTouch->touchReadNodeFile(OplusTouchConstants::DEFAULT_TP_IC_ID,
+                                       OplusTouchConstants::DOUBLE_TAP_INDEP_NODE, &tmp)
+                 .isOk()) {
+        ALOGE("failed to read gesture mask");
+        return;
+    }
+
+    int contents = static_cast<int>(strtol(tmp.c_str(), nullptr, 16));
+    if (enable) {
+        contents |= OplusTouchConstants::SINGLE_TAP_GESTURE;
+    } else {
+        contents &= ~OplusTouchConstants::SINGLE_TAP_GESTURE;
+    }
+
+    int aidl_return = 0;
+    oplusTouch->touchWriteNodeFile(OplusTouchConstants::DEFAULT_TP_IC_ID,
+                                   OplusTouchConstants::DOUBLE_TAP_ENABLE_NODE, "1", &aidl_return);
+    oplusTouch->touchWriteNodeFile(OplusTouchConstants::DEFAULT_TP_IC_ID,
+                                   OplusTouchConstants::DOUBLE_TAP_INDEP_NODE,
+                                   std::to_string(contents), &aidl_return);
+
+    ALOGI("single tap gesture %s (mask 0x%x)", enable ? "enabled" : "disabled", contents);
+    mGestureEnabled = enable;
+}
+#endif  // SINGLE_TAP_PRESSED_PATH
 
 }  // namespace implementation
 }  // namespace subhal
