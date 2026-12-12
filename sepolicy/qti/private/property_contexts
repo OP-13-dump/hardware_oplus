@@ -103,3 +103,6 @@ persist.sys.haptic_profile      u:object_r:exported_system_prop:s0
 
 # Brightness
 sys.penguin.brightness.  u:object_r:system_penguin_brightness_prop:s0
+
+# Charging
+sys.oplus.charge.  u:object_r:system_oplus_charge_prop:s0
