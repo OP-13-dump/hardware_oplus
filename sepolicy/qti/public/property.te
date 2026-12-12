@@ -1,6 +1,9 @@
 # Brightness
 system_public_prop(system_penguin_brightness_prop)
 
+# Charging
+system_public_prop(system_oplus_charge_prop)
+
 # Display
 vendor_internal_prop(system_oplus_iris_prop)
 

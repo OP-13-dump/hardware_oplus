@@ -10,6 +10,7 @@
 #include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/parseint.h>
+#include <android-base/properties.h>
 #include <android-base/strings.h>
 #include <android/binder_manager.h>
 
@@ -26,6 +27,7 @@
 #include <vector>
 
 using aidl::vendor::oplus::hardware::charger::ICharger;
+using android::base::GetIntProperty;
 using android::base::ParseInt;
 using android::base::ReadFileToString;
 using android::base::Split;
@@ -41,6 +43,8 @@ constexpr char kThermalClassPath[] = "/sys/class/thermal";
 // Stock passes the foreground package, which the kernel only tracks.
 constexpr char kPackageName[] = "android";
 constexpr auto kPollInterval = std::chrono::seconds(3);
+// Cool down level of the charging mode the user picked, 0 for no limit.
+constexpr char kUserLevelProp[] = "sys.oplus.charge.user_cool_down";
 
 struct Config {
     std::vector<std::string> sensors;
@@ -175,8 +179,16 @@ class ChargerCoolDown {
         applyLevel(index_ >= 0 ? config_.levels[index_] : 0);
     }
 
-    void applyLevel(int level) {
-        if (level == appliedLevel_) {
+    // The stock service writes both into the one cool_down node, so the thermal level must not
+    // lift the user's limit. A lower level is a lower current, 0 is no limit.
+    void applyLevel(int thermalLevel) {
+        const int userLevel = GetIntProperty(kUserLevelProp, 0, 0);
+        int level = thermalLevel;
+        if (level == 0 || (userLevel > 0 && userLevel < level)) {
+            level = userLevel;
+        }
+        // A changed user level has been written to the node past us, so write again.
+        if (level == appliedLevel_ && userLevel == appliedUserLevel_) {
             return;
         }
 
@@ -192,8 +204,10 @@ class ChargerCoolDown {
             return;
         }
 
-        LOG(INFO) << "Charger cool down level " << level << " (ret " << ret << ")";
+        LOG(INFO) << "Charger cool down level " << level << " (thermal " << thermalLevel
+                  << ", user " << userLevel << ", ret " << ret << ")";
         appliedLevel_ = level;
+        appliedUserLevel_ = userLevel;
     }
 
     std::shared_ptr<ICharger> getCharger() {
@@ -257,6 +271,7 @@ class ChargerCoolDown {
     std::vector<std::string> sensorPaths_;
     int index_ = -1;
     int appliedLevel_ = -1;
+    int appliedUserLevel_ = -1;
 };
 
 }  // namespace

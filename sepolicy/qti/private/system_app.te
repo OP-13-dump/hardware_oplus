@@ -1,2 +1,5 @@
 # OplusBrightnessBridge publishes the state the stock auto-brightness lux sensor reads.
 set_prop(system_app, system_penguin_brightness_prop)
+
+# DeviceSettings shares the charging mode with the power HAL.
+set_prop(system_app, system_oplus_charge_prop)

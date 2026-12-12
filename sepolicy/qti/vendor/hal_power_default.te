@@ -10,3 +10,6 @@ r_dir_file(hal_power_default, sysfs_thermal)
 
 rw_dir_file(hal_power_default, vendor_proc_display)
 rw_dir_file(hal_power_default, vendor_sysfs_sde_crtc)
+
+# The charger cool down honours the user's charging mode.
+get_prop(hal_power_default, system_oplus_charge_prop)
