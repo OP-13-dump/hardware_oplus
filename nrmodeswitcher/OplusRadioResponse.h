@@ -5,13 +5,24 @@
 
 #pragma once
 
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
+
 #include <aidl/vendor/oplus/hardware/radio/BnOplusRadioResponse.h>
 
 namespace aidl::vendor::oplus::hardware::radio {
 
+struct NrModeResponseState {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::optional<int32_t> result;
+};
+
 class OplusRadioResponse : public BnOplusRadioResponse {
   public:
-    explicit OplusRadioResponse(int32_t& result);
+    explicit OplusRadioResponse(std::shared_ptr<NrModeResponseState> state);
     ndk::ScopedAStatus setCallbackExtResponse() override;
     ndk::ScopedAStatus setNrModeResponse(const OplusRadioResponseInfo& info,
                                          int32_t result) override;
@@ -82,7 +93,7 @@ class OplusRadioResponse : public BnOplusRadioResponse {
             const OplusRadioResponseInfo& info, const std::vector<int32_t>& retryCount) override;
 
   private:
-    int32_t& result_;
+    std::shared_ptr<NrModeResponseState> state_;
 };
 
 };  // namespace aidl::vendor::oplus::hardware::radio

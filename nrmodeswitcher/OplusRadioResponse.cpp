@@ -7,7 +7,8 @@
 
 namespace aidl::vendor::oplus::hardware::radio {
 
-OplusRadioResponse::OplusRadioResponse(int32_t& result) : result_(result) {}
+OplusRadioResponse::OplusRadioResponse(std::shared_ptr<NrModeResponseState> state)
+    : state_(std::move(state)) {}
 
 ndk::ScopedAStatus OplusRadioResponse::setCallbackExtResponse() {
     return ndk::ScopedAStatus::ok();
@@ -15,7 +16,13 @@ ndk::ScopedAStatus OplusRadioResponse::setCallbackExtResponse() {
 
 ndk::ScopedAStatus OplusRadioResponse::setNrModeResponse(const OplusRadioResponseInfo& info,
                                                          int32_t result) {
-    result_ = result;
+    if (state_) {
+        {
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            state_->result = result;
+        }
+        state_->cv.notify_all();
+    }
     return ndk::ScopedAStatus::ok();
 }
 
