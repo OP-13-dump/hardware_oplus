@@ -43,7 +43,8 @@ constexpr char kThermalClassPath[] = "/sys/class/thermal";
 // Stock passes the foreground package, which the kernel only tracks.
 constexpr char kPackageName[] = "android";
 constexpr auto kPollInterval = std::chrono::seconds(3);
-// Cool down level of the charging mode the user picked, 0 for no limit.
+// Cool down level of the charging mode the user picked; 0 is fast mode (bypass thermal
+// throttling), unset (-1) applies thermal cool down alone.
 constexpr char kUserLevelProp[] = "sys.oplus.charge.user_cool_down";
 
 struct Config {
@@ -180,11 +181,15 @@ class ChargerCoolDown {
     }
 
     // The stock service writes both into the one cool_down node, so the thermal level must not
-    // lift the user's limit. A lower level is a lower current, 0 is no limit.
+    // lift the user's limit. A lower level is a lower current; 0 is explicit fast mode (bypass
+    // interactive thermal throttling and rely on the kernel's shell-temp strategy), and unset
+    // (-1) applies the thermal level alone.
     void applyLevel(int thermalLevel) {
-        const int userLevel = GetIntProperty(kUserLevelProp, 0, 0);
+        const int userLevel = GetIntProperty(kUserLevelProp, -1, 0);
         int level = thermalLevel;
-        if (level == 0 || (userLevel > 0 && userLevel < level)) {
+        if (userLevel == 0) {
+            level = 0;
+        } else if (userLevel > 0 && (level == 0 || userLevel < level)) {
             level = userLevel;
         }
         // A changed user level has been written to the node past us, so write again.
