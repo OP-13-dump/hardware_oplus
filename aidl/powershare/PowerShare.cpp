@@ -40,16 +40,19 @@ ndk::ScopedAStatus PowerShare::isEnabled(bool* _aidl_return) {
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus PowerShare::setEnabled(bool enable) {
+ndk::ScopedAStatus PowerShare::setEnabled(bool enable, bool* _aidl_return) {
     if (!WriteStringToFile(enable ? "1" : "0", kWirelessTxEnablePath, true)) {
         LOG(ERROR) << "Failed to write PowerShare state";
+        *_aidl_return = false;
         return ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
     }
 
+    *_aidl_return = enable;
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus PowerShare::setMinBattery(int32_t minBattery) {
+ndk::ScopedAStatus PowerShare::setMinBattery(int32_t minBattery, int32_t* _aidl_return) {
+    *_aidl_return = minBattery;
     return ndk::ScopedAStatus::ok();
 }
 
