@@ -1,3 +1,4 @@
-# Gallery / other platform apps talk to the horae thermal daemon.
-binder_call(platform_app, horae)
-allow platform_app horae_service:service_manager find;
+# Gallery / other platform apps (including SDK-36 platform_app_36) talk to horae.
+binder_call(platform_app_all, horae)
+allow platform_app_all horae_service:service_manager find;
+get_prop(platform_app_all, system_oplus_touch_prop)
