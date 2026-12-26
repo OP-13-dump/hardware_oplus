@@ -12,6 +12,8 @@
 
 #include <OplusTouchConstants.h>
 
+#include <cstdlib>
+
 #include "charger-cool-down.h"
 
 using aidl::android::hardware::power::Mode;
@@ -46,11 +48,21 @@ bool setDeviceSpecificMode(Mode type, bool enabled) {
             const std::string instance = std::string() + IOplusTouch::descriptor + "/default";
             std::shared_ptr<IOplusTouch> oplusTouch = IOplusTouch::fromBinder(
                     ndk::SpAIBinder(AServiceManager_waitForService(instance.c_str())));
+            if (!oplusTouch) {
+                LOG(ERROR) << "Power mode: " << instance << " is not available";
+                return false;
+            }
             LOG(INFO) << "Power mode: " << toString(type) << " isDoubleTapEnabled: " << enabled;
 
-            oplusTouch->touchReadNodeFile(OplusTouchConstants::DEFAULT_TP_IC_ID,
-                                          OplusTouchConstants::DOUBLE_TAP_INDEP_NODE, &tmp);
-            contents = std::stoi(tmp, nullptr, 16);
+            if (oplusTouch->touchReadNodeFile(OplusTouchConstants::DEFAULT_TP_IC_ID,
+                                              OplusTouchConstants::DOUBLE_TAP_INDEP_NODE, &tmp)
+                        .isOk()) {
+                char* end = nullptr;
+                long value = strtol(tmp.c_str(), &end, 16);
+                if (end != tmp.c_str()) {
+                    contents = static_cast<int>(value);
+                }
+            }
 
             if (enabled) {
                 contents |= OplusTouchConstants::DOUBLE_TAP_GESTURE;
