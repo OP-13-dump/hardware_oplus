@@ -66,6 +66,7 @@ type hal_oplus_sensor_aidl_service, hal_service_type, service_manager_type;
 type hal_subsys_service, hal_service_type, service_manager_type;
 
 # Touch
+type hal_lineage_touch_service, hal_service_type, service_manager_type;
 type hal_oplus_touch_aidl_service, hal_service_type, service_manager_type;
 
 # URCC

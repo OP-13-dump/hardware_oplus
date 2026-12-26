@@ -78,7 +78,13 @@ vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadio/slot2    u:obje
 vendor.oplus.hardware.subsys_imsrtp.IImsRtp/default                       u:object_r:hal_imsrtp_service:s0
 
 # Touch
-vendor.oplus.hardware.touch.IOplusTouch/default    u:object_r:hal_oplus_touch_aidl_service:s0
+vendor.lineage.touch.IGloveMode/default               u:object_r:hal_lineage_touch_service:s0
+vendor.lineage.touch.IHighTouchPollingRate/default    u:object_r:hal_lineage_touch_service:s0
+vendor.lineage.touch.IKeyDisabler/default             u:object_r:hal_lineage_touch_service:s0
+vendor.lineage.touch.IKeySwapper/default              u:object_r:hal_lineage_touch_service:s0
+vendor.lineage.touch.IStylusMode/default              u:object_r:hal_lineage_touch_service:s0
+vendor.lineage.touch.ITouchscreenGesture/default      u:object_r:hal_lineage_touch_service:s0
+vendor.oplus.hardware.touch.IOplusTouch/default       u:object_r:hal_oplus_touch_aidl_service:s0
 
 # URCC
 vendor.oplus.hardware.urcc.IUrcc/default    u:object_r:hal_oplus_urcc_aidl_service:s0

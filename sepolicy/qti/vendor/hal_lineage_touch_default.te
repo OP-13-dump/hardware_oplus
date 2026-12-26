@@ -1,3 +1,5 @@
+hal_attribute_service(hal_lineage_touch, hal_lineage_touch_service)
+
 allow hal_lineage_touch_default hal_oplus_touch_aidl_service:service_manager find;
 
 binder_call(hal_lineage_touch_default, hal_oplus_touch_aidl)
